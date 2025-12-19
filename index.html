@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Under the Sea Tetris - Enhanced</title>
+    <style>
+        body {
+            background: url('https://images.unsplash.com/photo-1551244072-5d12893278ab?q=80&w=2000') no-repeat center center fixed;
+            background-size: cover;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            transition: filter 1.5s ease, background-color 1.5s ease;
+        }
+
+        /* Enhanced Deep Sea Effect */
+        .deep-sea {
+            filter: hue-rotate(30deg) brightness(0.5) saturate(1.2);
+            background-color: #000b1a;
+        }
+
+        #overlay {
+            position: absolute;
+            background: rgba(0, 30, 60, 0.9);
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            backdrop-filter: blur(15px);
+            border: 2px solid #0DC2FF;
+            z-index: 10;
+            box-shadow: 0 0 30px rgba(13, 194, 255, 0.3);
+        }
+
+        input {
+            padding: 12px; font-size: 18px; border-radius: 8px; border: none;
+            margin-bottom: 20px; width: 220px; text-align: center;
+            outline: none;
+        }
+
+        button {
+            padding: 12px 30px; font-size: 18px; background: #0DFF72;
+            border: none; border-radius: 8px; cursor: pointer; font-weight: bold;
+            transition: transform 0.2s;
+        }
+        button:hover { transform: scale(1.05); }
+
+        #game-container {
+            display: none;
+            position: relative;
+            border: 8px solid rgba(13, 194, 255, 0.4);
+            border-radius: 10px;
+            background: rgba(0, 10, 30, 0.7);
+            box-shadow: 0 0 50px rgba(0,0,0,0.5);
+        }
+
+        canvas { display: block; }
+
+        .ui {
+            position: absolute;
+            top: 0; right: -220px; width: 200px;
+        }
+
+        .info-box {
+            margin-bottom: 15px;
+            background: rgba(0, 50, 100, 0.7);
+            padding: 15px;
+            border-radius: 12px;
+            border: 1px solid #0DC2FF;
+        }
+
+        .label { font-size: 12px; color: #0DC2FF; text-transform: uppercase; letter-spacing: 1px; }
+        .value { font-size: 24px; font-weight: bold; }
+        
+        #next-canvas {
+            margin-top: 10px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 5px;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); box-shadow: 0 0 20px #0DFF72; }
+            100% { transform: scale(1); }
+        }
+        .score-up { animation: pulse 0.6s ease; }
+    </style>
+</head>
+<body>
+
+    <div id="overlay">
+        <h1 style="color:#0DC2FF; text-shadow: 0 0 15px rgba(13,194,255,0.6);">SEA TETRIS</h1>
+        <p id="high-score-msg" style="color:#FFE138;">심해 끝까지 도전해보세요!</p>
+        <input type="text" id="nickname" placeholder="닉네임 입력" maxlength="8">
+        <br>
+        <button onclick="startGame()">잠수 시작</button>
+    </div>
+
+    <div id="game-container">
+        <canvas id="tetris" width="240" height="400"></canvas>
+        <div class="ui">
+            <div class="info-box">
+                <div class="label">Next Piece</div>
+                <canvas id="next-canvas" width="80" height="80"></canvas>
+            </div>
+            <div class="info-box">
+                <div class="label">Diver</div>
+                <div id="display-name" class="value">-</div>
+            </div>
+            <div class="info-box" id="score-container">
+                <div class="label">Depth (Score)</div>
+                <div id="score" class="value">0</div>
+            </div>
+            <div class="info-box">
+                <div class="label">Record</div>
+                <div id="best-score" class="value" style="color:#FFE138;">0</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('tetris');
+        const context = canvas.getContext('2d');
+        const nextCanvas = document.getElementById('next-canvas');
+        const nextCtx = nextCanvas.getContext('2d');
+        
+        context.scale(20, 20);
+        nextCtx.scale(20, 20);
+
+        let highScore = localStorage.getItem('tetrisHighScore') || 0;
+        document.getElementById('best-score').innerText = highScore;
+
+        const colors = [null, '#00f2ff', '#0077ff', '#00ffaa', '#5500ff', '#ffaa00', '#ffff00', '#ff0055'];
+        const arena = Array.from({length: 20}, () => new Array(12).fill(0));
+        
+        const player = {
+            pos: {x: 0, y: 0},
+            matrix: null,
+            next: null,
+            score: 0,
+            nickname: ''
+        };
+
+        function createPiece(type) {
+            if (type === 'I') return [[0,1,0,0],[0,1,0,0],[0,1,0,0],[0,1,0,0]];
+            if (type === 'L') return [[0,2,0],[0,2,0],[0,2,2]];
+            if (type === 'J') return [[0,3,0],[0,3,0],[3,3,0]];
+            if (type === 'O') return [[4,4],[4,4]];
+            if (type === 'Z') return [[5,5,0],[0,5,5]];
+            if (type === 'S') return [[0,6,6],[6,6,0]];
+            if (type === 'T') return [[0,7,0],[7,7,7]];
+        }
+
+        function draw() {
+            context.clearRect(0, 0, canvas.width, canvas.height);
+            drawMatrix(arena, {x: 0, y: 0}, context);
+            drawMatrix(player.matrix, player.pos, context);
+            
+            nextCtx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+            drawMatrix(player.next, {x: 1, y: 1}, nextCtx);
+        }
+
+        function drawMatrix(matrix, offset, ctx) {
+            matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        ctx.fillStyle = colors[value];
+                        ctx.fillRect(x + offset.x, y + offset.y, 1, 1);
+                        // Add detail to blocks
+                        ctx.lineWidth = 0.05;
+                        ctx.strokeStyle = 'white';
+                        ctx.strokeRect(x + offset.x, y + offset.y, 1, 1);
+                    }
+                });
+            });
+        }
+
+        function arenaSweep() {
+            let rowCount = 1;
+            outer: for (let y = arena.length - 1; y > 0; --y) {
+                for (let x = 0; x < arena[y].length; ++x) {
+                    if (arena[y][x] === 0) continue outer;
+                }
+                const row = arena.splice(y, 1)[0].fill(0);
+                arena.unshift(row);
+                ++y;
+                player.score += rowCount * 10;
+                rowCount *= 2;
+            }
+            updateScoreUI();
+        }
+
+        function collide(arena, player) {
+            const [m, o] = [player.matrix, player.pos];
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 && (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) return true;
+                }
+            }
+            return false;
+        }
+
+        function merge(arena, player) {
+            player.matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) arena[y + player.pos.y][x + player.pos.x] = value;
+                });
+            });
+        }
+
+        function rotate(matrix, dir) {
+            for (let y = 0; y < matrix.length; ++y) {
+                for (let x = 0; x < y; ++x) {
+                    [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+                }
+            }
+            if (dir > 0) matrix.forEach(row => row.reverse());
+            else matrix.reverse();
+        }
+
+        function playerRotate(dir) {
+            const pos = player.pos.x;
+            let offset = 1;
+            rotate(player.matrix, dir);
+            while (collide(arena, player)) {
+                player.pos.x += offset;
+                offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > player.matrix[0].length) {
+                    rotate(player.matrix, -dir);
+                    player.pos.x = pos;
+                    return;
+                }
+            }
+        }
+
+        function playerReset() {
+            const pieces = 'ILJOTSZ';
+            if (player.next === null) {
+                player.next = createPiece(pieces[pieces.length * Math.random() | 0]);
+            }
+            player.matrix = player.next;
+            player.next = createPiece(pieces[pieces.length * Math.random() | 0]);
+            
+            player.pos.y = 0;
+            player.pos.x = (arena[0].length / 2 | 0) - (player.matrix[0].length / 2 | 0);
+
+            if (collide(arena, player)) {
+                if (player.score > highScore) {
+                    localStorage.setItem('tetrisHighScore', player.score);
+                }
+                alert("산소 소진! 최종 수심: " + player.score + "m");
+                location.reload();
+            }
+        }
+
+        function updateScoreUI() {
+            document.getElementById('score').innerText = player.score;
+            if (player.score > 0 && player.score % 50 === 0) {
+                document.body.classList.add('deep-sea');
+                document.getElementById('score-container').classList.add('score-up');
+                setTimeout(() => {
+                    document.body.classList.remove('deep-sea');
+                    document.getElementById('score-container').classList.remove('score-up');
+                }, 2000);
+            }
+        }
+
+        function startGame() {
+            const nick = document.getElementById('nickname').value;
+            if (!nick) return alert('닉네임을 입력해주세요!');
+            player.nickname = nick;
+            document.getElementById('display-name').innerText = nick;
+            document.getElementById('overlay').style.display = 'none';
+            document.getElementById('game-container').style.display = 'block';
+            playerReset();
+            update();
+        }
+
+        let dropCounter = 0;
+        let lastTime = 0;
+        function update(time = 0) {
+            const deltaTime = time - lastTime;
+            lastTime = time;
+            dropCounter += deltaTime;
+            if (dropCounter > 1000) { 
+                playerDrop();
+            }
+            draw();
+            requestAnimationFrame(update);
+        }
+
+        function playerDrop() {
+            player.pos.y++;
+            if (collide(arena, player)) {
+                player.pos.y--;
+                merge(arena, player);
+                playerReset();
+                arenaSweep();
+            }
+            dropCounter = 0;
+        }
+
+        document.addEventListener('keydown', event => {
+            if (event.keyCode === 37) { // Left
+                player.pos.x--;
+                if (collide(arena, player)) player.pos.x++;
+            } else if (event.keyCode === 39) { // Right
+                player.pos.x++;
+                if (collide(arena, player)) player.pos.x--;
+            } else if (event.keyCode === 40) { // Down
+                playerDrop();
+            } else if (event.keyCode === 38) { // Up (Rotate)
+                playerRotate(1);
+            }
+        });
+    </script>
+</body>
+</html>
